@@ -1,314 +1,263 @@
-import React, { useMemo, useState, useCallback, useEffect } from "react";
-import { motion, AnimatePresence } from "framer-motion";
-// If you use shadcn/ui, keep these imports. If not, swap for your own components.
-import { Card, CardContent } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>NPU Pentad — Minimalist Pentagon</title>
+<style>
+  :root{
+    --bg:#0b0d0f; --panel:#0f1216; --text:#e7efe9; --muted:#9fb0a6;
+    --line:#94a3b8; /* slate-400 */
+    --amber:#f59e0b; --green:#22c55e; --blue:#3b82f6; --rose:#e11d48; --purple:#a855f7;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.4 system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, Cantarell, Noto Sans, "Helvetica Neue", Arial, "Apple Color Emoji","Segoe UI Emoji";}
+  .wrap{max-width:1000px;margin:32px auto;padding:16px}
+  .board{
+    position:relative; width:100%; aspect-ratio:4/3;
+    background: radial-gradient(60% 60% at 50% 50%, rgba(59,130,246,.10) 0%, rgba(0,0,0,0) 100%);
+    border-radius:16px; box-shadow:0 10px 30px rgba(0,0,0,.45); overflow:hidden;
+  }
+  svg{position:absolute;inset:0;width:100%;height:100%}
+  .vbtn{
+    position:absolute; transform:translate(-50%,-50%);
+    width:64px;height:64px; border-radius:999px;
+    border:1.5px solid rgba(148,163,184,.35);
+    background:rgba(2,6,23,.65); /* slate-950/65 */
+    display:grid;place-items:center; cursor:pointer; user-select:none;
+    box-shadow:0 0 0 6px rgba(255,255,255,0.02);
+    transition:transform .12s ease, background .12s ease, border-color .12s ease, box-shadow .2s ease;
+    font-weight:600; letter-spacing:.02em; font-size:12px; text-align:center;
+  }
+  .vbtn:hover{transform:translate(-50%,-50%) scale(1.06)}
+  .vbtn.active{
+    background:rgba(255,255,255,.06);
+    border-color:currentColor;
+    box-shadow:0 0 0 6px rgba(255,255,255,0.02), 0 0 22px currentColor33;
+  }
+  .center{
+    position:absolute; left:50%; top:50%; transform:translate(-50%,-50%);
+    width:min(92%, 28rem); background:rgba(17,24,39,.9); /* gray-900/90 */
+    border:1px solid rgba(75,85,99,.7); border-radius:16px; padding:16px;
+    box-shadow:0 20px 50px rgba(0,0,0,.5); display:none;
+  }
+  .center.show{display:block; animation:pop .18s ease-out}
+  @keyframes pop{from{opacity:0; transform:translate(-50%,-50%) scale(.94)} to{opacity:1; transform:translate(-50%,-50%) scale(1)}}
+  .hdr{display:flex; align-items:center; justify-content:space-between; margin-bottom:6px}
+  .hdr h2{margin:0; font-size:18px}
+  .x{border:0;background:transparent;color:#cbd5e1;cursor:pointer;font-size:20px;line-height:1}
+  .x:hover{color:#fff}
+  .stages{display:flex; justify-content:space-between; align-items:center; margin-top:12px}
+  .dots{display:flex; gap:8px}
+  .dot{width:10px;height:10px;border-radius:999px;background:rgba(148,163,184,.35)}
+  .dot.active{background:currentColor}
+  .btn{border:1px solid rgba(255,255,255,.1); background:rgba(255,255,255,.08); color:#fff; padding:6px 10px; border-radius:10px; cursor:pointer}
+  .btn[disabled]{opacity:.4; cursor:not-allowed}
+  .hint{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);text-align:center;opacity:.9}
+  .hint .title{font-size:12px;letter-spacing:.2em;text-transform:uppercase;color:#9fb0a6}
+  .hint .sub{margin-top:6px;color:#cbd5e1;font-size:13px}
+  .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+  /* tiny utility for hex with alpha like #RRGGBBAA */
+  /* (we’ll set inline 'color' on active vertex, so this is enough) */
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="board" id="board" aria-label="NPU Pentad interactive diagram">
+      <!-- SVG wires -->
+      <svg viewBox="0 0 720 540" aria-hidden="true">
+        <polyline id="poly" fill="none" stroke="rgba(148,163,184,.45)" stroke-width="2" stroke-linejoin="round"></polyline>
+        <polyline id="star" fill="none" stroke="rgba(148,163,184,.30)" stroke-width="1.5" stroke-linejoin="round"></polyline>
+        <circle id="centerDot" r="4" fill="rgba(148,163,184,.55)"></circle>
+        <line id="activeLine" stroke="#3b82f6" stroke-width="2" stroke-linecap="round" style="opacity:0"></line>
+      </svg>
 
-/**
- * NPUPentad — Minimalist, symmetric pentagon with clickable vertices.
- * - Vertices: Constraint, Discovery, Recursion, Mirror, Motto
- * - Click a vertex to open a staged detail card in the center (multi-step content)
- * - Animated edges (pentagon + star) emphasize the closed loop / constraint
- * - Fully responsive, keyboard-accessible, and theme-friendly (Tailwind)
- */
-export default function NPUPentad() {
-  const [activeId, setActiveId] = useState<number | null>(null);
-  const [stage, setStage] = useState(0);
+      <!-- Vertex buttons (filled by JS) -->
+      <div id="buttons"></div>
 
-  const vertices = useMemo(
-    () => [
-      {
-        id: 1,
-        label: "Constraint",
-        color: "#f59e0b", // amber-500
-        stages: [
-          "All recursion eventually snaps to thermodynamic law.",
-          "Compute ↔ Energy must reconcile; no free scaling.",
-          "Designs that ignore physics collapse in production.",
-        ],
-      },
-      {
-        id: 2,
-        label: "Discovery",
-        color: "#22c55e", // green-500
-        stages: [
-          "Edges are where play turns into epistemology.",
-          "Record failures as assets — they map the boundary.",
-          "Non plus ultra marks both limit and launch point.",
-        ],
-      },
-      {
-        id: 3,
-        label: "Recursion",
-        color: "#3b82f6", // blue-500
-        stages: [
-          "Nature resolves constraints by branching fractals.",
-          "Max surface ↔ min transport: lungs, trees, circuits.",
-          "PBSMC cycles upwards; limits fold it back down.",
-        ],
-      },
-      {
-        id: 4,
-        label: "Mirror",
-        color: "#e11d48", // rose-600
-        stages: [
-          "Reflection rescues identity at the edge.",
-          "UX should let agents 'see themselves' in the loop.",
-          "Energy is the mirror snapping abstractions to reality.",
-        ],
-      },
-      {
-        id: 5,
-        label: "Motto",
-        color: "#a855f7", // purple-500
-        stages: [
-          "Non Plus Ultra: stop and start, limit and dare.",
-          "Tag boundary-crossing work with 'npu' to ritualize edges.",
-          "Culture: we build precisely where maps end.",
-        ],
-      },
-    ],
-    []
-  );
-
-  const onActivate = useCallback(
-    (id: number) => {
-      setActiveId((prev) => (prev === id ? null : id));
-      setStage(0);
-    },
-    [setActiveId]
-  );
-
-  // Keyboard support: arrows to move focus, Enter/Space to toggle
-  useEffect(() => {
-    const handler = (e: KeyboardEvent) => {
-      if (activeId == null) return;
-      const idx = vertices.findIndex((v) => v.id === activeId);
-      if (idx < 0) return;
-      if (e.key === "ArrowRight" || e.key === "ArrowDown") {
-        e.preventDefault();
-        const next = vertices[(idx + 1) % vertices.length].id;
-        onActivate(next);
-      } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
-        e.preventDefault();
-        const prev = vertices[(idx - 1 + vertices.length) % vertices.length].id;
-        onActivate(prev);
-      }
-    };
-    window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
-  }, [activeId, vertices, onActivate]);
-
-  // Layout math for a symmetric pentagon
-  const { points, center } = useMemo(() => {
-    const w = 720; // virtual width for math (scaled by container)
-    const h = 540; // virtual height for math
-    const cx = w / 2;
-    const cy = h / 2 + 10; // slight downshift for visual balance
-    const r = Math.min(w, h) * 0.38;
-    // Start at -90° so one point is perfectly at the top
-    const pts = new Array(5).fill(0).map((_, i) => {
-      const angle = (-90 + i * 72) * (Math.PI / 180);
-      return { x: cx + r * Math.cos(angle), y: cy + r * Math.sin(angle) };
-    });
-    return { points: pts, center: { x: cx, y: cy } };
-  }, []);
-
-  // Build SVG path strings
-  const polygonPath = useMemo(() => points.map((p) => `${p.x},${p.y}`).join(" "), [points]);
-  const starPath = useMemo(() => {
-    // Connect every second point for a star (pentagram)
-    const order = [0, 2, 4, 1, 3, 0];
-    return order.map((i) => `${points[i].x},${points[i].y}`).join(" ");
-  }, [points]);
-
-  const activeVertex = vertices.find((v) => v.id === activeId) || null;
-
-  return (
-    <div className="relative w-full max-w-5xl mx-auto aspect-[4/3] bg-gray-950 text-gray-100 rounded-2xl shadow-2xl overflow-hidden">
-      {/* SVG canvas for edges and guides */}
-      <motion.svg
-        className="absolute inset-0 w-full h-full"
-        viewBox="0 0 720 540"
-        initial={false}
-        aria-hidden
-      >
-        {/* Soft radial vignette */}
-        <defs>
-          <radialGradient id="glow" cx="50%" cy="50%" r="60%">
-            <stop offset="0%" stopColor="rgba(59,130,246,0.10)" />
-            <stop offset="100%" stopColor="rgba(0,0,0,0)" />
-          </radialGradient>
-        </defs>
-        <rect x="0" y="0" width="720" height="540" fill="url(#glow)" />
-
-        {/* Outer pentagon */}
-        <motion.polyline
-          points={polygonPath}
-          fill="none"
-          stroke="rgba(148,163,184,0.45)" // slate-400/45
-          strokeWidth={2}
-          strokeLinejoin="round"
-          initial={{ pathLength: 0 }}
-          animate={{ pathLength: 1 }}
-          transition={{ duration: 1.1, ease: "easeInOut" }}
-        />
-
-        {/* Inner star (constraint loop) */}
-        <motion.polyline
-          points={starPath}
-          fill="none"
-          stroke="rgba(148,163,184,0.30)"
-          strokeWidth={1.5}
-          strokeLinejoin="round"
-          initial={{ pathLength: 0 }}
-          animate={{ pathLength: 1 }}
-          transition={{ duration: 1.3, ease: "easeInOut", delay: 0.2 }}
-        />
-
-        {/* Center node */}
-        <circle cx={center.x} cy={center.y} r={4} fill="rgba(148,163,184,0.55)" />
-
-        {/* Pulsing edge from active vertex to center */}
-        {activeId && (
-          <motion.line
-            x1={points[activeId - 1].x}
-            y1={points[activeId - 1].y}
-            x2={center.x}
-            y2={center.y}
-            stroke={activeVertex?.color || "#3b82f6"}
-            strokeWidth={2}
-            strokeLinecap="round"
-            initial={{ pathLength: 0, opacity: 0 }}
-            animate={{ pathLength: 1, opacity: 0.9 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.45, ease: "easeOut" }}
-          />
-        )}
-      </motion.svg>
-
-      {/* Vertex buttons (absolute positioned over the SVG points) */}
-      {points.map((p, i) => {
-        const v = vertices[i];
-        const isActive = v.id === activeId;
-        return (
-          <motion.button
-            key={v.id}
-            className="absolute -translate-x-1/2 -translate-y-1/2 select-none focus:outline-none"
-            style={{ left: p.x, top: p.y }}
-            whileHover={{ scale: 1.08 }}
-            whileTap={{ scale: 0.96 }}
-            onClick={() => onActivate(v.id)}
-            aria-pressed={isActive}
-            aria-label={`${v.label} vertex`}
-          >
-            <span
-              className="grid place-items-center w-16 h-16 rounded-full border backdrop-blur-sm"
-              style={{
-                borderColor: isActive ? v.color : "rgba(148,163,184,0.35)",
-                background: isActive
-                  ? "rgba(255,255,255,0.05)"
-                  : "rgba(2,6,23,0.65)", // slate-950/65
-                boxShadow: isActive
-                  ? `0 0 0 6px rgba(255,255,255,0.02), 0 0 22px ${v.color}33`
-                  : "0 0 0 6px rgba(255,255,255,0.02)",
-              }}
-            >
-              <span className="text-xs font-semibold tracking-wide" style={{ color: v.color }}>
-                {v.label}
-              </span>
-            </span>
-          </motion.button>
-        );
-      })}
-
-      {/* Center detail card */}
-      <AnimatePresence>
-        {activeVertex && (
-          <motion.div
-            key={activeVertex.id}
-            className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[min(92%,28rem)]"
-            initial={{ opacity: 0, scale: 0.92 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.96 }}
-            transition={{ duration: 0.25 }}
-          >
-            <Card className="bg-gray-900/90 border-gray-700/70 text-gray-100 rounded-2xl shadow-2xl">
-              <CardContent className="p-5">
-                <div className="flex items-center justify-between mb-2">
-                  <h2 className="text-lg font-semibold" style={{ color: activeVertex.color }}>
-                    {activeVertex.label}
-                  </h2>
-                  <button
-                    onClick={() => setActiveId(null)}
-                    aria-label="Close detail"
-                    className="text-gray-400 hover:text-gray-200"
-                  >
-                    ×
-                  </button>
-                </div>
-
-                <p className="text-sm leading-relaxed text-gray-300">
-                  {activeVertex.stages[stage]}
-                </p>
-
-                {/* Stage controls */}
-                <div className="mt-4 flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    {activeVertex.stages.map((_, idx) => (
-                      <span
-                        key={idx}
-                        className="inline-block w-2.5 h-2.5 rounded-full"
-                        style={{
-                          backgroundColor:
-                            idx === stage ? activeVertex.color : "rgba(148,163,184,0.35)",
-                        }}
-                        aria-label={`Stage ${idx + 1}${idx === stage ? " (current)" : ""}`}
-                      />)
-                    )}
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Button
-                      variant="ghost"
-                      onClick={() => setStage((s) => Math.max(0, s - 1))}
-                      disabled={stage === 0}
-                      className="text-gray-200 hover:text-white"
-                    >
-                      Prev
-                    </Button>
-                    <Button
-                      onClick={() =>
-                        setStage((s) =>
-                          s + 1 < activeVertex.stages.length ? s + 1 : 0
-                        )
-                      }
-                      className="bg-white/10 hover:bg-white/20 border border-white/10"
-                      style={{ borderColor: `${activeVertex.color}44` }}
-                    >
-                      Next
-                    </Button>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* Center caption (optional hint) */}
-      {!activeVertex && (
-        <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 text-center">
-          <div className="text-xs uppercase tracking-[0.2em] text-gray-400">non plus ultra</div>
-          <div className="mt-1 text-sm text-gray-300/90">Click a vertex to reveal staged details</div>
+      <!-- Center detail -->
+      <div id="card" class="center" role="dialog" aria-modal="true" aria-live="polite">
+        <div class="hdr">
+          <h2 id="cardTitle"></h2>
+          <button class="x" id="closeCard" aria-label="Close detail">×</button>
         </div>
-      )}
+        <p id="cardBody" style="margin:8px 0 0 0; color:#d1d5db"></p>
+        <div class="stages">
+          <div class="dots" id="dots"></div>
+          <div>
+            <button class="btn" id="prev">Prev</button>
+            <button class="btn" id="next">Next</button>
+          </div>
+        </div>
+      </div>
 
-      {/* Screen-reader-only list of vertices for quick nav */}
-      <ul className="sr-only">
-        {vertices.map((v) => (
-          <li key={v.id}>{v.label}</li>
-        ))}
-      </ul>
+      <!-- Idle hint -->
+      <div id="hint" class="hint">
+        <div class="title">non plus ultra</div>
+        <div class="sub">Click a vertex to reveal staged details</div>
+      </div>
+
+      <ul class="sr-only" id="srList"></ul>
     </div>
-  );
-}
+  </div>
+
+<script>
+  // Data
+  const vertices = [
+    { id:1, label:"Constraint", color:"#f59e0b", stages:[
+      "All recursion eventually snaps to thermodynamic law.",
+      "Compute ↔ Energy must reconcile; no free scaling.",
+      "Designs that ignore physics collapse in production."
+    ]},
+    { id:2, label:"Discovery", color:"#22c55e", stages:[
+      "Edges are where play turns into epistemology.",
+      "Record failures as assets — they map the boundary.",
+      "Non plus ultra marks both limit and launch point."
+    ]},
+    { id:3, label:"Recursion", color:"#3b82f6", stages:[
+      "Nature resolves constraints by branching fractals.",
+      "Max surface ↔ min transport: lungs, trees, circuits.",
+      "PBSMC cycles upwards; limits fold it back down."
+    ]},
+    { id:4, label:"Mirror", color:"#e11d48", stages:[
+      "Reflection rescues identity at the edge.",
+      "UX should let agents 'see themselves' in the loop.",
+      "Energy is the mirror snapping abstractions to reality."
+    ]},
+    { id:5, label:"Motto", color:"#a855f7", stages:[
+      "Non Plus Ultra: stop and start, limit and dare.",
+      "Tag boundary-crossing work with 'npu' to ritualize edges.",
+      "Culture: we build precisely where maps end."
+    ]},
+  ];
+
+  // Geometry (virtual coords)
+  const W=720, H=540, cx=W/2, cy=H/2+10, r=Math.min(W,H)*0.38;
+  const points = Array.from({length:5}, (_,i)=>{
+    const ang = (-90 + i*72)*Math.PI/180;
+    return { x: cx + r*Math.cos(ang), y: cy + r*Math.sin(ang) };
+  });
+
+  // Wire up SVG paths
+  const poly = document.getElementById('poly');
+  poly.setAttribute('points', points.map(p=>`${p.x},${p.y}`).join(' '));
+  const starOrder = [0,2,4,1,3,0];
+  const star = document.getElementById('star');
+  star.setAttribute('points', starOrder.map(i=>`${points[i].x},${points[i].y}`).join(' '));
+  const centerDot = document.getElementById('centerDot');
+  centerDot.setAttribute('cx', cx); centerDot.setAttribute('cy', cy);
+
+  // Buttons
+  const buttons = document.getElementById('buttons');
+  const srList = document.getElementById('srList');
+  let activeId = null, stage = 0;
+
+  vertices.forEach((v, i)=>{
+    const p = points[i];
+    const b = document.createElement('button');
+    b.className = 'vbtn';
+    b.style.left = p.x+'px'; b.style.top = p.y+'px';
+    b.style.color = v.color;
+    b.textContent = v.label;
+    b.setAttribute('aria-pressed','false');
+    b.addEventListener('click', ()=>activate(v.id));
+    buttons.appendChild(b);
+
+    const li = document.createElement('li');
+    li.textContent = v.label;
+    srList.appendChild(li);
+  });
+
+  // Center card controls
+  const hint = document.getElementById('hint');
+  const card = document.getElementById('card');
+  const cardTitle = document.getElementById('cardTitle');
+  const cardBody  = document.getElementById('cardBody');
+  const closeCard = document.getElementById('closeCard');
+  const dots = document.getElementById('dots');
+  const prev = document.getElementById('prev');
+  const next = document.getElementById('next');
+  const activeLine = document.getElementById('activeLine');
+
+  closeCard.addEventListener('click', ()=>activate(null));
+  prev.addEventListener('click', ()=>setStage(stage-1));
+  next.addEventListener('click', ()=>setStage(stage+1));
+
+  function setStage(s){
+    if(activeId==null) return;
+    const v = vertices.find(x=>x.id===activeId);
+    if(!v) return;
+    stage = (s<0) ? 0 : (s>=v.stages.length ? 0 : s);
+    cardBody.textContent = v.stages[stage];
+    Array.from(dots.children).forEach((d,i)=>{
+      d.classList.toggle('active', i===stage);
+      d.style.backgroundColor = i===stage ? v.color : 'rgba(148,163,184,.35)';
+    });
+    prev.disabled = stage===0;
+  }
+
+  function activate(id){
+    activeId = (activeId===id) ? null : id;
+    stage = 0;
+
+    // Set button states
+    Array.from(buttons.children).forEach((b,i)=>{
+      const vid = vertices[i].id;
+      b.classList.toggle('active', vid===activeId);
+      b.setAttribute('aria-pressed', vid===activeId ? 'true':'false');
+    });
+
+    if(activeId==null){
+      card.classList.remove('show');
+      hint.style.display='block';
+      activeLine.style.opacity=0;
+      return;
+    }
+
+    const v = vertices.find(x=>x.id===activeId);
+    cardTitle.textContent = v.label;
+    cardTitle.style.color = v.color;
+    cardBody.textContent = v.stages[0];
+
+    // build dots
+    dots.innerHTML='';
+    v.stages.forEach((_,i)=>{
+      const d=document.createElement('span');
+      d.className='dot'+(i===0?' active':'');
+      d.style.backgroundColor = i===0 ? v.color : 'rgba(148,163,184,.35)';
+      dots.appendChild(d);
+    });
+
+    prev.disabled = true;
+
+    // show card & hint
+    card.classList.add('show');
+    hint.style.display='none';
+
+    // animate line from vertex to center
+    const idx = vertices.findIndex(x=>x.id===activeId);
+    activeLine.setAttribute('x1', points[idx].x);
+    activeLine.setAttribute('y1', points[idx].y);
+    activeLine.setAttribute('x2', cx);
+    activeLine.setAttribute('y2', cy);
+    activeLine.setAttribute('stroke', v.color);
+    activeLine.style.opacity = 0;
+    // simple fade-in
+    requestAnimationFrame(()=>{ activeLine.style.transition='opacity .25s ease'; activeLine.style.opacity = .9; });
+  }
+
+  // Arrow-key rotation across vertices
+  window.addEventListener('keydown', (e)=>{
+    if(!['ArrowRight','ArrowDown','ArrowLeft','ArrowUp'].includes(e.key)) return;
+    e.preventDefault();
+    if(activeId==null){ activate(vertices[0].id); return; }
+    const idx = vertices.findIndex(v=>v.id===activeId);
+    if(e.key==='ArrowRight' || e.key==='ArrowDown'){
+      activate(vertices[(idx+1)%vertices.length].id);
+    }else{
+      activate(vertices[(idx-1+vertices.length)%vertices.length].id);
+    }
+  });
+</script>
+</body>
+</html>
